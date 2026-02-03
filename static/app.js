@@ -1,0 +1,678 @@
+/**
+ * Academic Writing Review UI - Frontend Application
+ */
+
+const API = '';
+let currentDoc = null;
+let comments = [];
+let activeFilter = 'all';
+let pendingSelection = null;
+
+// === DOM Elements ===
+const sidebarTabs = document.querySelectorAll('.sidebar-tab');
+const tocTab = document.getElementById('tocTab');
+const refsTab = document.getElementById('refsTab');
+const refsList = document.getElementById('refsList');
+const docSelect = document.getElementById('docSelect');
+const docContent = document.getElementById('docContent');
+const tocContent = document.getElementById('tocContent');
+const tocPanel = document.getElementById('tocPanel');
+const commentPanel = document.getElementById('commentPanel');
+const commentList = document.getElementById('commentList');
+const commentCount = document.getElementById('commentCount');
+const commentBadge = document.getElementById('commentBadge');
+const addCommentPopup = document.getElementById('addCommentPopup');
+const addCommentBtn = document.getElementById('addCommentBtn');
+const commentModal = document.getElementById('commentModal');
+const modalSelectedText = document.getElementById('modalSelectedText');
+const modalCommentText = document.getElementById('modalCommentText');
+const modalTypeSelector = document.getElementById('modalTypeSelector');
+const modalSubmit = document.getElementById('modalSubmit');
+const modalCancel = document.getElementById('modalCancel');
+const commentFilters = document.getElementById('commentFilters');
+const exportBtn = document.getElementById('exportBtn');
+const sendToRA = document.getElementById('sendToRA');
+const toggleToc = document.getElementById('toggleToc');
+const toggleComments = document.getElementById('toggleComments');
+
+// === Initialize ===
+async function init() {
+  await loadDocuments();
+  setupEventListeners();
+}
+
+// === API Helpers ===
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  return res.json();
+}
+
+// === Load Document List ===
+async function loadDocuments() {
+  try {
+    const data = await api('/api/documents');
+    docSelect.innerHTML = '<option value="">— Select a document —</option>';
+
+    // Group by project
+    const projects = {};
+    data.documents.forEach(doc => {
+      const proj = doc.project || '(root)';
+      if (!projects[proj]) projects[proj] = [];
+      projects[proj].push(doc);
+    });
+
+    for (const [proj, docs] of Object.entries(projects)) {
+      const group = document.createElement('optgroup');
+      group.label = proj;
+      docs.forEach(doc => {
+        const opt = document.createElement('option');
+        opt.value = doc.path;
+        const badge = doc.commentCount > 0 ? ` (${doc.commentCount} 💬)` : '';
+        opt.textContent = doc.name + badge;
+        group.appendChild(opt);
+      });
+      docSelect.appendChild(group);
+    }
+  } catch (err) {
+    console.error('Failed to load documents:', err);
+  }
+}
+
+// === Load Document ===
+async function loadDocument(path) {
+  if (!path) {
+    docContent.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">📚</div>
+        <div class="empty-state-text">Select a document from the dropdown above<br>to start reviewing</div>
+      </div>`;
+    tocContent.innerHTML = '';
+    comments = [];
+    renderComments();
+    currentDoc = null;
+    return;
+  }
+
+  docContent.innerHTML = '<div class="empty-state"><div class="loading-spinner"></div></div>';
+
+  try {
+    const data = await api(`/api/document?path=${encodeURIComponent(path)}`);
+    currentDoc = data;
+    docContent.innerHTML = data.html;
+    tocContent.innerHTML = data.toc || '<div style="padding:10px;font-size:13px;color:var(--text-muted)">No headings found</div>';
+
+    // Parse and display references
+    buildRefsSidebar(data.raw || '');
+
+    // Load comments
+    await loadComments(path);
+
+    // Scroll to top
+    document.getElementById('docPanel').scrollTop = 0;
+  } catch (err) {
+    docContent.innerHTML = `<div class="empty-state"><div class="empty-state-text">❌ Failed to load document<br>${err.message}</div></div>`;
+  }
+}
+
+// === References Sidebar ===
+function buildRefsSidebar(rawContent) {
+  // Find references section
+  const refMatch = rawContent.match(/^##?\s*References\s*$/im);
+  if (!refMatch) {
+    refsList.innerHTML = '<div style="padding:10px;font-size:13px;color:var(--text-muted)">No references section found</div>';
+    return;
+  }
+
+  const refSection = rawContent.substring(refMatch.index + refMatch[0].length);
+  // Parse individual references: [N] Author...
+  const refRegex = /^\[(\d+)\]\s+(.+?)(?=\n\[(\d+)\]|\n*$)/gms;
+  const refs = [];
+  let m;
+  while ((m = refRegex.exec(refSection)) !== null) {
+    const num = m[1];
+    const text = m[2].trim();
+    // Extract DOI
+    const doiMatch = text.match(/DOI:\s*(10\.\d{4,9}\/[^\s]+)/i)
+      || text.match(/(https?:\/\/doi\.org\/10\.\d{4,9}\/[^\s]+)/i);
+    const doi = doiMatch ? doiMatch[1] : null;
+    const doiUrl = doi
+      ? (doi.startsWith('http') ? doi : `https://doi.org/${doi.replace(/\.$/, '')}`)
+      : null;
+    // Clean display text (truncate for sidebar)
+    const displayText = text
+      .replace(/DOI:\s*10\.\d{4,9}\/[^\s]+/i, '')
+      .replace(/https?:\/\/doi\.org\/[^\s]+/i, '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    refs.push({ num, displayText, doiUrl, doi });
+  }
+
+  if (refs.length === 0) {
+    refsList.innerHTML = '<div style="padding:10px;font-size:13px;color:var(--text-muted)">Could not parse references</div>';
+    return;
+  }
+
+  refsList.innerHTML = refs.map(r => {
+    const doiHtml = r.doiUrl
+      ? `<span class="ref-item-doi"><a href="${escapeHtml(r.doiUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🔗 ${escapeHtml(r.doi ? r.doi.replace(/\.$/, '') : r.doiUrl)}</a></span>`
+      : '';
+    return `<div class="ref-item" data-ref="${r.num}">
+      <span class="ref-item-num">[${r.num}]</span>${escapeHtml(truncate(r.displayText, 200))}
+      ${doiHtml}
+    </div>`;
+  }).join('');
+}
+
+// === Comments ===
+async function loadComments(path) {
+  try {
+    const data = await api(`/api/comments?path=${encodeURIComponent(path)}`);
+    comments = data.comments || [];
+    applyHighlights();
+    renderComments();
+    updateBadge();
+  } catch (err) {
+    console.error('Failed to load comments:', err);
+    comments = [];
+  }
+}
+
+function updateBadge() {
+  const openCount = comments.filter(c => c.status === 'open').length;
+  if (openCount > 0) {
+    commentBadge.textContent = openCount;
+    commentBadge.style.display = 'inline';
+  } else {
+    commentBadge.style.display = 'none';
+  }
+}
+
+function renderComments() {
+  const filtered = filterComments(comments);
+  commentCount.textContent = `${filtered.length} / ${comments.length}`;
+
+  if (filtered.length === 0) {
+    commentList.innerHTML = `
+      <div class="empty-state" style="height:200px">
+        <div style="font-size:13px;color:var(--text-muted)">
+          ${comments.length === 0 ? 'No comments yet.<br>Select text in the document to add one.' : 'No comments match this filter.'}
+        </div>
+      </div>`;
+    return;
+  }
+
+  commentList.innerHTML = filtered.map(c => {
+    const typeLabels = {
+      style: '🎨 Style',
+      content: '📝 Content',
+      grammar: '🔤 Grammar',
+      praise: '⭐ Praise',
+      restructure: '🔄 Restructure',
+    };
+    const time = new Date(c.createdAt).toLocaleString();
+    const resolvedClass = c.status === 'resolved' ? 'resolved' : '';
+    const statusBtn = c.status === 'open'
+      ? `<button class="btn btn-sm" onclick="resolveComment('${c.id}')">✅</button>`
+      : `<button class="btn btn-sm" onclick="reopenComment('${c.id}')">🔄</button>`;
+
+    return `
+      <div class="comment-card ${resolvedClass}" data-id="${c.id}" onclick="scrollToHighlight('${c.id}')">
+        <span class="comment-card-type" data-type="${c.type}">${typeLabels[c.type] || c.type}</span>
+        ${c.status === 'resolved' ? '<span style="font-size:11px;color:var(--color-praise);margin-left:6px">✅ Resolved</span>' : ''}
+        <div class="comment-card-quote">"${escapeHtml(truncate(c.selectedText, 120))}"</div>
+        <div class="comment-card-text">${escapeHtml(c.comment)}</div>
+        <div class="comment-card-meta">
+          <span class="comment-card-time">${time}</span>
+          <div class="comment-card-actions">
+            ${statusBtn}
+            <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();deleteComment('${c.id}')">🗑</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function filterComments(list) {
+  if (activeFilter === 'all') return list;
+  if (activeFilter === 'open') return list.filter(c => c.status === 'open');
+  if (activeFilter === 'resolved') return list.filter(c => c.status === 'resolved');
+  return list.filter(c => c.type === activeFilter);
+}
+
+// === Highlight Application ===
+function applyHighlights() {
+  if (!currentDoc || comments.length === 0) return;
+
+  // Re-render document first (clean state)
+  docContent.innerHTML = currentDoc.html;
+
+  // Apply each comment's highlight
+  comments.forEach(comment => {
+    highlightText(comment);
+  });
+}
+
+function highlightText(comment) {
+  const searchText = comment.selectedText;
+  if (!searchText || searchText.length < 2) return;
+
+  const walker = document.createTreeWalker(docContent, NodeFilter.SHOW_TEXT, null);
+  const textNodes = [];
+  let node;
+  while (node = walker.nextNode()) {
+    textNodes.push(node);
+  }
+
+  // Find the text across potentially multiple nodes
+  // Simple approach: search in each text node
+  for (const textNode of textNodes) {
+    const idx = textNode.textContent.indexOf(searchText);
+    if (idx === -1) continue;
+
+    // Split and wrap
+    const before = textNode.textContent.substring(0, idx);
+    const match = textNode.textContent.substring(idx, idx + searchText.length);
+    const after = textNode.textContent.substring(idx + searchText.length);
+
+    const span = document.createElement('span');
+    span.className = `annotation-highlight ${comment.status === 'resolved' ? 'resolved' : ''}`;
+    span.dataset.id = comment.id;
+    span.dataset.type = comment.type;
+    span.textContent = match;
+    span.title = `[${comment.type}] ${comment.comment}`;
+    span.onclick = (e) => {
+      e.stopPropagation();
+      focusComment(comment.id);
+    };
+
+    const parent = textNode.parentNode;
+    const frag = document.createDocumentFragment();
+    if (before) frag.appendChild(document.createTextNode(before));
+    frag.appendChild(span);
+    if (after) frag.appendChild(document.createTextNode(after));
+    parent.replaceChild(frag, textNode);
+
+    break; // Only highlight first occurrence
+  }
+}
+
+function scrollToHighlight(commentId) {
+  const highlight = docContent.querySelector(`.annotation-highlight[data-id="${commentId}"]`);
+  if (highlight) {
+    // Remove active from all
+    docContent.querySelectorAll('.annotation-highlight.active').forEach(el => el.classList.remove('active'));
+    highlight.classList.add('active');
+    highlight.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  // Highlight the card too
+  commentList.querySelectorAll('.comment-card').forEach(el => el.classList.remove('active'));
+  const card = commentList.querySelector(`.comment-card[data-id="${commentId}"]`);
+  if (card) card.classList.add('active');
+}
+
+function focusComment(commentId) {
+  const card = commentList.querySelector(`.comment-card[data-id="${commentId}"]`);
+  if (card) {
+    card.classList.add('active');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  // Highlight in doc
+  docContent.querySelectorAll('.annotation-highlight.active').forEach(el => el.classList.remove('active'));
+  const highlight = docContent.querySelector(`.annotation-highlight[data-id="${commentId}"]`);
+  if (highlight) highlight.classList.add('active');
+}
+
+// === Comment CRUD ===
+async function createComment(selectedText, paragraphContext, commentText, type) {
+  if (!currentDoc) return;
+  try {
+    const newComment = await api(`/api/comments?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        selectedText,
+        paragraphContext,
+        comment: commentText,
+        type,
+        startOffset: 0,
+        endOffset: 0,
+      }),
+    });
+    comments.push(newComment);
+    applyHighlights();
+    renderComments();
+    updateBadge();
+
+    // Scroll to new comment in sidebar
+    setTimeout(() => {
+      const card = commentList.querySelector(`.comment-card[data-id="${newComment.id}"]`);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+  } catch (err) {
+    console.error('Failed to create comment:', err);
+    alert('Failed to save comment: ' + err.message);
+  }
+}
+
+async function resolveComment(id) {
+  event && event.stopPropagation();
+  if (!currentDoc) return;
+  try {
+    await api(`/api/comments/${id}?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    const c = comments.find(c => c.id === id);
+    if (c) {
+      c.status = 'resolved';
+      c.resolvedAt = new Date().toISOString();
+    }
+    applyHighlights();
+    renderComments();
+    updateBadge();
+  } catch (err) {
+    console.error('Failed to resolve comment:', err);
+  }
+}
+
+async function reopenComment(id) {
+  event && event.stopPropagation();
+  if (!currentDoc) return;
+  try {
+    await api(`/api/comments/${id}?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'open' }),
+    });
+    const c = comments.find(c => c.id === id);
+    if (c) {
+      c.status = 'open';
+      c.resolvedAt = null;
+    }
+    applyHighlights();
+    renderComments();
+    updateBadge();
+  } catch (err) {
+    console.error('Failed to reopen comment:', err);
+  }
+}
+
+async function deleteComment(id) {
+  if (!currentDoc) return;
+  if (!confirm('Delete this comment?')) return;
+  try {
+    await api(`/api/comments/${id}?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'DELETE',
+    });
+    comments = comments.filter(c => c.id !== id);
+    applyHighlights();
+    renderComments();
+    updateBadge();
+  } catch (err) {
+    console.error('Failed to delete comment:', err);
+  }
+}
+
+// === Text Selection ===
+function handleSelection() {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !currentDoc) {
+    hidePopup();
+    return;
+  }
+
+  const text = selection.toString().trim();
+  if (text.length < 2) {
+    hidePopup();
+    return;
+  }
+
+  // Ensure selection is within document
+  const range = selection.getRangeAt(0);
+  if (!docContent.contains(range.commonAncestorContainer)) {
+    hidePopup();
+    return;
+  }
+
+  // Get paragraph context
+  let contextNode = range.commonAncestorContainer;
+  while (contextNode && contextNode !== docContent && !['P', 'LI', 'TD', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(contextNode.nodeName)) {
+    contextNode = contextNode.parentNode;
+  }
+  const paragraphContext = contextNode ? contextNode.textContent.substring(0, 300) : '';
+
+  pendingSelection = { text, paragraphContext };
+
+  // Position popup near selection
+  const rect = range.getBoundingClientRect();
+  addCommentPopup.style.top = `${rect.top + window.scrollY - 40}px`;
+  addCommentPopup.style.left = `${rect.left + window.scrollX + (rect.width / 2) - 60}px`;
+  addCommentPopup.classList.add('visible');
+}
+
+function hidePopup() {
+  addCommentPopup.classList.remove('visible');
+}
+
+function showCommentModal() {
+  if (!pendingSelection) return;
+  hidePopup();
+
+  modalSelectedText.textContent = `"${truncate(pendingSelection.text, 300)}"`;
+  modalCommentText.value = '';
+
+  // Reset type selection
+  modalTypeSelector.querySelectorAll('.type-option').forEach(el => el.classList.remove('selected'));
+  modalTypeSelector.querySelector('[data-type="style"]').classList.add('selected');
+
+  commentModal.classList.add('visible');
+  setTimeout(() => modalCommentText.focus(), 100);
+}
+
+function hideModal() {
+  commentModal.classList.remove('visible');
+  pendingSelection = null;
+}
+
+function submitComment() {
+  if (!pendingSelection) return;
+
+  const commentText = modalCommentText.value.trim();
+  if (!commentText) {
+    modalCommentText.focus();
+    return;
+  }
+
+  const selectedType = modalTypeSelector.querySelector('.type-option.selected');
+  const type = selectedType ? selectedType.dataset.type : 'style';
+
+  createComment(pendingSelection.text, pendingSelection.paragraphContext, commentText, type);
+  hideModal();
+}
+
+// === Export ===
+async function exportComments() {
+  if (!currentDoc) return;
+  try {
+    const data = await api(`/api/export?path=${encodeURIComponent(currentDoc.path)}`);
+    // Download as file
+    const blob = new Blob([data.markdown], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${currentDoc.name.replace(/\.[^.]+$/, '')}_review_comments.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('Failed to export:', err);
+    alert('Export failed: ' + err.message);
+  }
+}
+
+// === Event Listeners ===
+function setupEventListeners() {
+  // Document selection
+  docSelect.addEventListener('change', () => loadDocument(docSelect.value));
+
+  // Text selection
+  document.addEventListener('mouseup', (e) => {
+    // Ignore clicks in sidebar/modal
+    if (commentPanel.contains(e.target) || commentModal.contains(e.target)) return;
+    setTimeout(handleSelection, 10);
+  });
+
+  // Add comment button
+  addCommentBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    showCommentModal();
+  });
+
+  // Modal
+  modalCancel.addEventListener('click', hideModal);
+  modalSubmit.addEventListener('click', submitComment);
+
+  commentModal.addEventListener('click', (e) => {
+    if (e.target === commentModal) hideModal();
+  });
+
+  // Type selector
+  modalTypeSelector.addEventListener('click', (e) => {
+    const opt = e.target.closest('.type-option');
+    if (!opt) return;
+    modalTypeSelector.querySelectorAll('.type-option').forEach(el => el.classList.remove('selected'));
+    opt.classList.add('selected');
+  });
+
+  // Filters
+  commentFilters.addEventListener('click', (e) => {
+    const chip = e.target.closest('.filter-chip');
+    if (!chip) return;
+    commentFilters.querySelectorAll('.filter-chip').forEach(el => el.classList.remove('active'));
+    chip.classList.add('active');
+    activeFilter = chip.dataset.filter;
+    renderComments();
+  });
+
+  // Toggle panels
+  toggleToc.addEventListener('click', () => tocPanel.classList.toggle('collapsed'));
+  toggleComments.addEventListener('click', () => commentPanel.classList.toggle('collapsed'));
+
+  // Sidebar tabs
+  sidebarTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      sidebarTabs.forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const target = tab.dataset.tab;
+      tocTab.style.display = target === 'toc' ? '' : 'none';
+      refsTab.style.display = target === 'refs' ? '' : 'none';
+    });
+  });
+
+  // Intercept in-text citation clicks to show in sidebar instead of scrolling
+  docContent.addEventListener('click', (e) => {
+    const citeLink = e.target.closest('a.cite-link');
+    if (citeLink) {
+      e.preventDefault();
+      const refId = citeLink.getAttribute('href').replace('#', '');
+      const num = refId.replace('ref-', '');
+      // Switch to refs tab
+      sidebarTabs.forEach(t => t.classList.remove('active'));
+      document.querySelector('.sidebar-tab[data-tab="refs"]').classList.add('active');
+      tocTab.style.display = 'none';
+      refsTab.style.display = '';
+      // Highlight the ref item
+      refsList.querySelectorAll('.ref-item').forEach(el => el.classList.remove('active'));
+      const refItem = refsList.querySelector(`.ref-item[data-ref="${num}"]`);
+      if (refItem) {
+        refItem.classList.add('active');
+        refItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  });
+
+  // Export
+  exportBtn.addEventListener('click', exportComments);
+
+  // Send to RA
+  sendToRA.addEventListener('click', sendCommentsToRA);
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    // C to add comment when text selected
+    if (e.key === 'c' && !e.ctrlKey && !e.metaKey && pendingSelection && !commentModal.classList.contains('visible')) {
+      const activeEl = document.activeElement;
+      if (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') return;
+      showCommentModal();
+    }
+
+    // Escape to close modal
+    if (e.key === 'Escape') {
+      if (commentModal.classList.contains('visible')) hideModal();
+      hidePopup();
+    }
+
+    // Ctrl+Enter to submit
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && commentModal.classList.contains('visible')) {
+      submitComment();
+    }
+  });
+
+  // Click outside to clear highlights
+  docContent.addEventListener('click', (e) => {
+    if (!e.target.closest('.annotation-highlight')) {
+      docContent.querySelectorAll('.annotation-highlight.active').forEach(el => el.classList.remove('active'));
+      commentList.querySelectorAll('.comment-card.active').forEach(el => el.classList.remove('active'));
+    }
+  });
+}
+
+// === Utilities ===
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function truncate(str, len) {
+  if (str.length <= len) return str;
+  return str.substring(0, len) + '...';
+}
+
+// === Send to RA ===
+async function sendCommentsToRA() {
+  if (!currentDoc) {
+    alert('Please select a document first.');
+    return;
+  }
+
+  const openComments = comments.filter(c => c.status === 'open');
+  if (openComments.length === 0) {
+    alert('No open comments to send.');
+    return;
+  }
+
+  if (!confirm(`Send ${openComments.length} open comment(s) for "${currentDoc.name}" to the Research Assistant?\n\nThe RA will receive your feedback and revise accordingly.`)) {
+    return;
+  }
+
+  sendToRA.disabled = true;
+  sendToRA.textContent = '⏳ Sending...';
+
+  try {
+    const res = await api(`/api/send-to-ra?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'POST',
+    });
+    alert(`✅ ${res.message}`);
+  } catch (err) {
+    alert('❌ Failed to send: ' + err.message);
+  } finally {
+    sendToRA.disabled = false;
+    sendToRA.textContent = '🤖 Send to RA';
+  }
+}
+
+// === Start ===
+init();

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Academic Writing Review</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-logo">
+      📝 Review UI <span>Academic Writing</span>
+    </div>
+    <div class="doc-selector">
+      <select id="docSelect">
+        <option value="">— Select a document —</option>
+      </select>
+    </div>
+    <div class="header-actions">
+      <span id="commentBadge" class="comment-count-badge" style="display:none">0</span>
+      <button class="btn" id="toggleToc" title="Toggle Table of Contents">📑 TOC</button>
+      <button class="btn" id="toggleComments" title="Toggle Comments Panel">💬 Comments</button>
+      <button class="btn" id="exportBtn" title="Export comments as Markdown">📤 Export</button>
+      <button class="btn btn-primary" id="sendToRA" title="Send all open comments to Research Assistant">🤖 Send to RA</button>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div class="app-container">
+    <!-- TOC / References Panel -->
+    <aside class="toc-panel" id="tocPanel">
+      <div class="sidebar-tabs">
+        <button class="sidebar-tab active" data-tab="toc">📑 TOC</button>
+        <button class="sidebar-tab" data-tab="refs">📚 References</button>
+      </div>
+      <div class="sidebar-content" id="tocTab">
+        <div class="toc" id="tocContent">
+          <div class="empty-state" style="height:auto;padding:20px 0">
+            <div style="font-size:13px;color:var(--text-muted)">Select a document to view its outline</div>
+          </div>
+        </div>
+      </div>
+      <div class="sidebar-content" id="refsTab" style="display:none">
+        <div id="refsList">
+          <div class="empty-state" style="height:auto;padding:20px 0">
+            <div style="font-size:13px;color:var(--text-muted)">Select a document to view references</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Document -->
+    <main class="doc-panel" id="docPanel">
+      <div class="doc-content" id="docContent">
+        <div class="empty-state">
+          <div class="empty-state-icon">📚</div>
+          <div class="empty-state-text">
+            Select a document from the dropdown above<br>
+            to start reviewing
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Comment Sidebar -->
+    <aside class="comment-panel" id="commentPanel">
+      <div class="comment-header">
+        <span class="comment-header-title">Comments</span>
+        <span id="commentCount" style="font-size:12px;color:var(--text-muted)"></span>
+      </div>
+      <div class="comment-filters" id="commentFilters">
+        <span class="filter-chip active" data-filter="all">All</span>
+        <span class="filter-chip" data-filter="open">Open</span>
+        <span class="filter-chip" data-filter="resolved">Resolved</span>
+        <span class="filter-chip" data-type="style" data-filter="style">🎨 Style</span>
+        <span class="filter-chip" data-type="content" data-filter="content">📝 Content</span>
+        <span class="filter-chip" data-type="grammar" data-filter="grammar">🔤 Grammar</span>
+        <span class="filter-chip" data-type="praise" data-filter="praise">⭐ Praise</span>
+        <span class="filter-chip" data-type="restructure" data-filter="restructure">🔄 Restructure</span>
+      </div>
+      <div class="comment-list" id="commentList">
+        <div class="empty-state" style="height:200px">
+          <div style="font-size:13px;color:var(--text-muted)">
+            No comments yet.<br>Select text in the document to add one.
+          </div>
+        </div>
+      </div>
+      <div class="shortcut-hint">
+        Select text → Click <kbd>💬 Add Comment</kbd> or press <kbd>C</kbd>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Floating Add Comment Button -->
+  <div class="add-comment-popup" id="addCommentPopup">
+    <button class="add-comment-btn-float" id="addCommentBtn">
+      💬 Add Comment
+    </button>
+  </div>
+
+  <!-- Comment Modal -->
+  <div class="modal-overlay" id="commentModal">
+    <div class="modal">
+      <div class="modal-title">Add Comment</div>
+      <div class="modal-selected-text" id="modalSelectedText"></div>
+      <div class="modal-type-selector" id="modalTypeSelector">
+        <span class="type-option selected" data-type="style">🎨 Style</span>
+        <span class="type-option" data-type="content">📝 Content</span>
+        <span class="type-option" data-type="grammar">🔤 Grammar</span>
+        <span class="type-option" data-type="praise">⭐ Praise</span>
+        <span class="type-option" data-type="restructure">🔄 Restructure</span>
+      </div>
+      <textarea id="modalCommentText" placeholder="Write your feedback here..."></textarea>
+      <div class="modal-actions">
+        <button class="btn" id="modalCancel">Cancel</button>
+        <button class="btn btn-primary" id="modalSubmit">Add Comment</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
