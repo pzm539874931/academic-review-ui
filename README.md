@@ -2,33 +2,54 @@
 
 **协作审稿工具** — Michael 和 Lulu 共同审阅学术文档，添加批注并互相回复。
 
-## 🚀 启动
+## 🚀 快速开始
 
-**一键启动：**
-```
-双击 start.bat
-```
-
-**或手动：**
+### Windows
 ```bash
+# 双击 start.bat
+# 或者命令行：
 pip install -r requirements.txt
+set REVIEW_WORKSPACE=D:\你的文档目录
 python server.py
+```
+
+### macOS
+```bash
+# 首次运行需要赋予执行权限
+chmod +x start.sh
+./start.sh
+
+# 或者手动：
+pip3 install -r requirements.txt
+export REVIEW_WORKSPACE=~/Documents/你的文档目录
+python3 server.py
+```
+
+### Linux
+```bash
+chmod +x start.sh
+./start.sh
+
+# 或者手动：
+pip3 install -r requirements.txt
+export REVIEW_WORKSPACE=/home/用户名/文档目录
+python3 server.py
 ```
 
 然后打开浏览器访问 **http://localhost:8765**
 
-## 📂 配置工作空间
+## 📂 工作空间配置
 
-默认文档目录：
-```
-D:\OneDrive - Monash University\Moltbot-Workspace\projects\
-```
+工作空间是存放待审阅文档的目录。设置方式：
 
-修改环境变量 `REVIEW_WORKSPACE` 可自定义：
-```bash
-set REVIEW_WORKSPACE=C:\your\path
-python server.py
-```
+| 系统 | 命令 |
+|------|------|
+| Windows | `set REVIEW_WORKSPACE=D:\你的路径` |
+| macOS/Linux | `export REVIEW_WORKSPACE=/你的路径` |
+
+如果不设置，默认使用：
+- Windows: `D:\OneDrive - Monash University\Moltbot-Workspace\projects\`
+- macOS/Linux: `~/Documents`
 
 ## 💡 使用方法
 
@@ -68,9 +89,9 @@ python server.py
 - `Ctrl+Enter` — 提交批注
 - `Esc` — 关闭弹窗
 
-## 🤖 Lulu 集成
+## 🤖 API 集成
 
-Lulu 可以通过 API 读取文档并添加审稿意见：
+AI 助手可以通过 API 读取文档并添加审稿意见：
 
 ### API 端点
 | Method | Path | Description |
@@ -115,6 +136,23 @@ project/
 └── draft.comments.json   ← 批注数据
 ```
 
+## 🔧 依赖
+
+- Python 3.8+
+- FastAPI
+- uvicorn
+- python-markdown
+
+所有依赖在 `requirements.txt` 中列出。
+
+## 📋 系统要求
+
+| 系统 | 要求 |
+|------|------|
+| Windows | Python 3.8+, 现代浏览器 |
+| macOS | Python 3.8+, 现代浏览器 |
+| Linux | Python 3.8+, 现代浏览器 |
+
 ## 🔄 更新日志
 
 ### v2.0 - 协作审稿
@@ -123,3 +161,8 @@ project/
 - ✨ 新增作者筛选
 - 🗑️ 移除"Send to RA"功能
 - 🎨 优化批注卡片样式
+
+### v1.0 - 初始版本
+- 📝 基础审稿功能
+- 🎨 5种批注类型
+- 📤 导出功能
