@@ -818,3 +818,165 @@ kbd {
   font-size: 11px;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
+
+/* === Author Styles (Collaborative Review) === */
+:root {
+  --color-michael: #3b82f6;
+  --color-michael-bg: #dbeafe;
+  --color-lulu: #8b5cf6;
+  --color-lulu-bg: #ede9fe;
+}
+
+.comment-michael {
+  border-left: 3px solid var(--color-michael);
+}
+
+.comment-lulu {
+  border-left: 3px solid var(--color-lulu);
+}
+
+.comment-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.author-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.comment-michael .author-badge {
+  background: var(--color-michael-bg);
+  color: var(--color-michael);
+}
+
+.comment-lulu .author-badge {
+  background: var(--color-lulu-bg);
+  color: var(--color-lulu);
+}
+
+.resolved-badge {
+  font-size: 11px;
+  color: var(--color-praise);
+}
+
+/* === Replies === */
+.replies-container {
+  margin-top: 12px;
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-light);
+}
+
+.reply-item {
+  background: rgba(0, 0, 0, 0.02);
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.reply-item:last-child {
+  margin-bottom: 0;
+}
+
+.reply-michael {
+  border-left: 2px solid var(--color-michael);
+}
+
+.reply-lulu {
+  border-left: 2px solid var(--color-lulu);
+}
+
+.reply-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.reply-author {
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.reply-michael .reply-author {
+  color: var(--color-michael);
+}
+
+.reply-lulu .reply-author {
+  color: var(--color-lulu);
+}
+
+.reply-time {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.reply-delete {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 0 4px !important;
+  font-size: 14px !important;
+  line-height: 1 !important;
+}
+
+.reply-item:hover .reply-delete {
+  opacity: 1;
+}
+
+.reply-text {
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+/* === Reply Input === */
+.reply-input-container {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.reply-textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  resize: vertical;
+  margin-bottom: 8px;
+}
+
+.reply-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(74, 111, 165, 0.15);
+}
+
+.reply-input-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* === Author Filter Chips === */
+.filter-chip[data-filter="michael"]::before {
+  content: "👤 ";
+}
+
+.filter-chip[data-filter="lulu"]::before {
+  content: "🤖 ";
+}

@@ -31,7 +31,6 @@ const modalSubmit = document.getElementById('modalSubmit');
 const modalCancel = document.getElementById('modalCancel');
 const commentFilters = document.getElementById('commentFilters');
 const exportBtn = document.getElementById('exportBtn');
-const sendToRA = document.getElementById('sendToRA');
 const toggleToc = document.getElementById('toggleToc');
 const toggleComments = document.getElementById('toggleComments');
 
@@ -215,21 +214,53 @@ function renderComments() {
     };
     const time = new Date(c.createdAt).toLocaleString();
     const resolvedClass = c.status === 'resolved' ? 'resolved' : '';
+    const author = c.author || 'Michael';
+    const authorClass = author === 'Lulu' ? 'comment-lulu' : 'comment-michael';
+    const authorIcon = author === 'Lulu' ? '🤖' : '👤';
     const statusBtn = c.status === 'open'
       ? `<button class="btn btn-sm" onclick="resolveComment('${c.id}')">✅</button>`
       : `<button class="btn btn-sm" onclick="reopenComment('${c.id}')">🔄</button>`;
 
+    // Render replies
+    const replies = c.replies || [];
+    const repliesHtml = replies.map(r => {
+      const replyAuthor = r.author || 'Michael';
+      const replyIcon = replyAuthor === 'Lulu' ? '🤖' : '👤';
+      const replyTime = new Date(r.createdAt).toLocaleString();
+      return `
+        <div class="reply-item reply-${replyAuthor.toLowerCase()}">
+          <div class="reply-header">
+            <span class="reply-author">${replyIcon} ${replyAuthor}</span>
+            <span class="reply-time">${replyTime}</span>
+            <button class="btn btn-sm btn-danger reply-delete" onclick="event.stopPropagation();deleteReply('${c.id}','${r.id}')">×</button>
+          </div>
+          <div class="reply-text">${escapeHtml(r.text)}</div>
+        </div>`;
+    }).join('');
+
     return `
-      <div class="comment-card ${resolvedClass}" data-id="${c.id}" onclick="scrollToHighlight('${c.id}')">
-        <span class="comment-card-type" data-type="${c.type}">${typeLabels[c.type] || c.type}</span>
-        ${c.status === 'resolved' ? '<span style="font-size:11px;color:var(--color-praise);margin-left:6px">✅ Resolved</span>' : ''}
+      <div class="comment-card ${resolvedClass} ${authorClass}" data-id="${c.id}" onclick="scrollToHighlight('${c.id}')">
+        <div class="comment-card-header">
+          <span class="author-badge">${authorIcon} ${author}</span>
+          <span class="comment-card-type" data-type="${c.type}">${typeLabels[c.type] || c.type}</span>
+          ${c.status === 'resolved' ? '<span class="resolved-badge">✅ Resolved</span>' : ''}
+        </div>
         <div class="comment-card-quote">"${escapeHtml(truncate(c.selectedText, 120))}"</div>
         <div class="comment-card-text">${escapeHtml(c.comment)}</div>
+        ${replies.length > 0 ? `<div class="replies-container">${repliesHtml}</div>` : ''}
         <div class="comment-card-meta">
           <span class="comment-card-time">${time}</span>
           <div class="comment-card-actions">
+            <button class="btn btn-sm" onclick="event.stopPropagation();showReplyInput('${c.id}')">💬</button>
             ${statusBtn}
             <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();deleteComment('${c.id}')">🗑</button>
+          </div>
+        </div>
+        <div class="reply-input-container" id="reply-input-${c.id}" style="display:none;" onclick="event.stopPropagation()">
+          <textarea class="reply-textarea" placeholder="Add a reply..." id="reply-text-${c.id}"></textarea>
+          <div class="reply-input-actions">
+            <button class="btn btn-sm" onclick="submitReply('${c.id}')">Send</button>
+            <button class="btn btn-sm" onclick="hideReplyInput('${c.id}')">Cancel</button>
           </div>
         </div>
       </div>`;
@@ -240,6 +271,8 @@ function filterComments(list) {
   if (activeFilter === 'all') return list;
   if (activeFilter === 'open') return list.filter(c => c.status === 'open');
   if (activeFilter === 'resolved') return list.filter(c => c.status === 'resolved');
+  if (activeFilter === 'michael') return list.filter(c => (c.author || 'Michael') === 'Michael');
+  if (activeFilter === 'lulu') return list.filter(c => c.author === 'Lulu');
   return list.filter(c => c.type === activeFilter);
 }
 
@@ -596,9 +629,6 @@ function setupEventListeners() {
   // Export
   exportBtn.addEventListener('click', exportComments);
 
-  // Send to RA
-  sendToRA.addEventListener('click', sendCommentsToRA);
-
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     // C to add comment when text selected
@@ -641,36 +671,66 @@ function truncate(str, len) {
   return str.substring(0, len) + '...';
 }
 
-// === Send to RA ===
-async function sendCommentsToRA() {
-  if (!currentDoc) {
-    alert('Please select a document first.');
+// === Reply Functions ===
+function showReplyInput(commentId) {
+  const container = document.getElementById(`reply-input-${commentId}`);
+  if (container) {
+    container.style.display = 'block';
+    const textarea = document.getElementById(`reply-text-${commentId}`);
+    if (textarea) textarea.focus();
+  }
+}
+
+function hideReplyInput(commentId) {
+  const container = document.getElementById(`reply-input-${commentId}`);
+  if (container) {
+    container.style.display = 'none';
+    const textarea = document.getElementById(`reply-text-${commentId}`);
+    if (textarea) textarea.value = '';
+  }
+}
+
+async function submitReply(commentId) {
+  if (!currentDoc) return;
+  const textarea = document.getElementById(`reply-text-${commentId}`);
+  const text = textarea ? textarea.value.trim() : '';
+  if (!text) {
+    if (textarea) textarea.focus();
     return;
   }
-
-  const openComments = comments.filter(c => c.status === 'open');
-  if (openComments.length === 0) {
-    alert('No open comments to send.');
-    return;
-  }
-
-  if (!confirm(`Send ${openComments.length} open comment(s) for "${currentDoc.name}" to the Research Assistant?\n\nThe RA will receive your feedback and revise accordingly.`)) {
-    return;
-  }
-
-  sendToRA.disabled = true;
-  sendToRA.textContent = '⏳ Sending...';
 
   try {
-    const res = await api(`/api/send-to-ra?path=${encodeURIComponent(currentDoc.path)}`, {
+    const newReply = await api(`/api/comments/${commentId}/replies?path=${encodeURIComponent(currentDoc.path)}`, {
       method: 'POST',
+      body: JSON.stringify({ text, author: 'Michael' }),
     });
-    alert(`✅ ${res.message}`);
+    // Update local comment
+    const c = comments.find(c => c.id === commentId);
+    if (c) {
+      if (!c.replies) c.replies = [];
+      c.replies.push(newReply);
+    }
+    renderComments();
   } catch (err) {
-    alert('❌ Failed to send: ' + err.message);
-  } finally {
-    sendToRA.disabled = false;
-    sendToRA.textContent = '🤖 Send to RA';
+    console.error('Failed to add reply:', err);
+    alert('Failed to add reply: ' + err.message);
+  }
+}
+
+async function deleteReply(commentId, replyId) {
+  if (!currentDoc) return;
+  if (!confirm('Delete this reply?')) return;
+  try {
+    await api(`/api/comments/${commentId}/replies/${replyId}?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'DELETE',
+    });
+    const c = comments.find(c => c.id === commentId);
+    if (c && c.replies) {
+      c.replies = c.replies.filter(r => r.id !== replyId);
+    }
+    renderComments();
+  } catch (err) {
+    console.error('Failed to delete reply:', err);
   }
 }
 

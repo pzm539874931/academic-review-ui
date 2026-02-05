@@ -181,12 +181,18 @@ class CommentCreate(BaseModel):
     endOffset: int = 0
     comment: str
     type: str = "style"  # style | content | grammar | praise | restructure
+    author: str = "Michael"  # Michael | Lulu
 
 
 class CommentUpdate(BaseModel):
     comment: Optional[str] = None
     type: Optional[str] = None
     status: Optional[str] = None  # open | resolved
+
+
+class ReplyCreate(BaseModel):
+    text: str
+    author: str = "Michael"  # Michael | Lulu
 
 
 # === API Routes ===
@@ -293,9 +299,11 @@ async def create_comment(path: str = Query(..., description="Document path"), bo
         "endOffset": body.endOffset,
         "comment": body.comment,
         "type": body.type,
+        "author": body.author,
         "status": "open",
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "resolvedAt": None,
+        "replies": [],
     }
     comments.append(new_comment)
     save_comments(path, comments)
@@ -333,6 +341,43 @@ async def delete_comment(comment_id: str, path: str = Query(...)):
         raise HTTPException(status_code=404, detail="Comment not found")
     save_comments(path, comments)
     return {"deleted": comment_id}
+
+
+@app.post("/api/comments/{comment_id}/replies")
+async def add_reply(comment_id: str, path: str = Query(...), body: ReplyCreate = ...):
+    """Add a reply to a comment."""
+    comments = load_comments(path)
+    for c in comments:
+        if c["id"] == comment_id:
+            if "replies" not in c:
+                c["replies"] = []
+            new_reply = {
+                "id": str(uuid.uuid4()),
+                "author": body.author,
+                "text": body.text,
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+            }
+            c["replies"].append(new_reply)
+            save_comments(path, comments)
+            return new_reply
+    raise HTTPException(status_code=404, detail="Comment not found")
+
+
+@app.delete("/api/comments/{comment_id}/replies/{reply_id}")
+async def delete_reply(comment_id: str, reply_id: str, path: str = Query(...)):
+    """Delete a reply from a comment."""
+    comments = load_comments(path)
+    for c in comments:
+        if c["id"] == comment_id:
+            if "replies" not in c:
+                raise HTTPException(status_code=404, detail="Reply not found")
+            original_len = len(c["replies"])
+            c["replies"] = [r for r in c["replies"] if r["id"] != reply_id]
+            if len(c["replies"]) == original_len:
+                raise HTTPException(status_code=404, detail="Reply not found")
+            save_comments(path, comments)
+            return {"deleted": reply_id}
+    raise HTTPException(status_code=404, detail="Comment not found")
 
 
 @app.get("/api/comments/summary/all")
@@ -401,90 +446,6 @@ async def export_comments(path: str = Query(...)):
             lines.append("")
 
     return {"markdown": "\n".join(lines)}
-
-
-@app.post("/api/send-to-ra")
-async def send_to_ra(path: str = Query(...)):
-    """Package open comments and save as a review file for the RA."""
-    comments_list = load_comments(path)
-    open_comments = [c for c in comments_list if c.get("status") == "open"]
-
-    if not open_comments:
-        raise HTTPException(status_code=400, detail="No open comments to send")
-
-    type_labels = {
-        "style": "Style",
-        "content": "Content",
-        "grammar": "Grammar",
-        "praise": "Praise",
-        "restructure": "Restructure",
-    }
-
-    # Build structured review markdown
-    lines = [
-        f"# Review Feedback: {path}",
-        f"",
-        f"**Reviewer:** Michael",
-        f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-        f"**Total Comments:** {len(open_comments)}",
-        "",
-        "---",
-        "",
-    ]
-
-    # Group by type
-    by_type = {}
-    for c in open_comments:
-        t = c.get("type", "other")
-        if t not in by_type:
-            by_type[t] = []
-        by_type[t].append(c)
-
-    for t in ["content", "style", "restructure", "grammar", "praise"]:
-        if t not in by_type:
-            continue
-        label = type_labels.get(t, t)
-        icon = {"style": "🎨", "content": "📝", "grammar": "🔤", "praise": "⭐", "restructure": "🔄"}.get(t, "📌")
-        lines.append(f"## {icon} {label} ({len(by_type[t])})")
-        lines.append("")
-        for i, c in enumerate(by_type[t], 1):
-            lines.append(f"### {i}. Selected Text:")
-            lines.append(f"> {c['selectedText'][:500]}")
-            lines.append("")
-            lines.append(f"**Feedback:** {c['comment']}")
-            lines.append("")
-        lines.append("---")
-        lines.append("")
-
-    review_md = "\n".join(lines)
-
-    # Save the review file alongside the document
-    workspace = Path(WORKSPACE_ROOT)
-    doc_path = workspace / path
-    review_file = doc_path.parent / f"{doc_path.stem}_REVIEW_FEEDBACK.md"
-    review_file.write_text(review_md, encoding="utf-8")
-
-    # Also save a signal file that Lulu/cron can detect
-    signal_file = workspace / "_pending_reviews.json"
-    pending = []
-    if signal_file.exists():
-        try:
-            pending = json.loads(signal_file.read_text(encoding="utf-8"))
-        except Exception:
-            pending = []
-
-    pending.append({
-        "documentPath": path,
-        "reviewFile": str(review_file.relative_to(workspace)).replace("\\", "/"),
-        "commentCount": len(open_comments),
-        "sentAt": datetime.now(timezone.utc).isoformat(),
-    })
-    signal_file.write_text(json.dumps(pending, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    return {
-        "message": f"Sent {len(open_comments)} comments for {Path(path).name}. Review saved to {review_file.name}.",
-        "reviewFile": str(review_file),
-    }
 
 
 if __name__ == "__main__":
