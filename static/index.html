@@ -17,9 +17,12 @@
       <select id="docSelect">
         <option value="">— Select a document —</option>
       </select>
+      <button class="btn btn-workspace" id="changeWorkspaceBtn" title="Change workspace folder">📂</button>
+      <span class="workspace-display" id="workspaceDisplay" title="Current workspace"></span>
     </div>
     <div class="header-actions">
       <span id="commentBadge" class="comment-count-badge" style="display:none">0</span>
+      <button class="btn" id="addGeneralBtn" title="Add general comment about the document">📋 整体评论</button>
       <button class="btn" id="toggleToc" title="Toggle Table of Contents">📑 TOC</button>
       <button class="btn" id="toggleComments" title="Toggle Comments Panel">💬 Comments</button>
       <button class="btn" id="exportBtn" title="Export comments as Markdown">📤 Export</button>
@@ -73,6 +76,7 @@
         <span class="filter-chip active" data-filter="all">All</span>
         <span class="filter-chip" data-filter="open">Open</span>
         <span class="filter-chip" data-filter="resolved">Resolved</span>
+        <span class="filter-chip" data-filter="general">📋 整体</span>
         <span class="filter-chip" data-filter="michael">👤 Michael</span>
         <span class="filter-chip" data-filter="lulu">🤖 Lulu</span>
         <span class="filter-chip" data-type="style" data-filter="style">🎨 Style</span>
@@ -117,6 +121,47 @@
       <div class="modal-actions">
         <button class="btn" id="modalCancel">Cancel</button>
         <button class="btn btn-primary" id="modalSubmit">Add Comment</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- General Comment Modal -->
+  <div class="modal-overlay" id="generalCommentModal">
+    <div class="modal">
+      <div class="modal-title">📋 整体评论 / General Comment</div>
+      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">
+        对文档整体的评价、建议或问题（如结构、逻辑、主题等）
+      </p>
+      <div class="modal-type-selector" id="generalTypeSelector">
+        <span class="type-option" data-type="structure">🏗️ 结构</span>
+        <span class="type-option" data-type="logic">🧠 逻辑</span>
+        <span class="type-option selected" data-type="content">📝 内容</span>
+        <span class="type-option" data-type="suggestion">💡 建议</span>
+        <span class="type-option" data-type="question">❓ 问题</span>
+      </div>
+      <textarea id="generalCommentText" placeholder="写下你对文档整体的评论..."></textarea>
+      <div class="modal-actions">
+        <button class="btn" id="generalCancel">Cancel</button>
+        <button class="btn btn-primary" id="generalSubmit">添加评论</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workspace Modal -->
+  <div class="modal-overlay" id="workspaceModal">
+    <div class="modal" style="width: 500px; max-height: 80vh;">
+      <div class="modal-title">📂 选择工作目录 / Select Workspace</div>
+      <div class="workspace-current">
+        <label>当前目录:</label>
+        <input type="text" id="workspaceInput" placeholder="/path/to/workspace">
+      </div>
+      <div class="workspace-browser">
+        <div class="browser-path" id="browserPath"></div>
+        <div class="browser-list" id="browserList"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="workspaceCancel">Cancel</button>
+        <button class="btn btn-primary" id="workspaceConfirm">确认 / Confirm</button>
       </div>
     </div>
   </div>

@@ -16,10 +16,20 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 # === Configuration ===
-WORKSPACE_ROOT = os.environ.get(
-    "REVIEW_WORKSPACE",
-    r"D:\OneDrive - Monash University\Moltbot-Workspace\projects"
-)
+import platform
+
+# Default workspace based on OS
+if platform.system() == "Darwin":  # macOS
+    DEFAULT_WORKSPACE = os.path.expanduser("~/Library/CloudStorage/OneDrive-MonashUniversity/Moltbot-Workspace")
+elif platform.system() == "Windows":
+    DEFAULT_WORKSPACE = r"D:\OneDrive - Monash University\Moltbot-Workspace\projects"
+else:  # Linux
+    DEFAULT_WORKSPACE = os.path.expanduser("~/Documents")
+
+WORKSPACE_ROOT = os.environ.get("REVIEW_WORKSPACE", DEFAULT_WORKSPACE)
+
+# Runtime workspace (can be changed via API)
+current_workspace = WORKSPACE_ROOT
 
 app = FastAPI(title="Academic Writing Review UI")
 
@@ -150,7 +160,7 @@ def render_markdown(content: str) -> dict:
 # === Comment Storage ===
 def comments_path_for(doc_path: str) -> Path:
     """Get the comments JSON file path for a document."""
-    workspace = Path(WORKSPACE_ROOT)
+    workspace = Path(current_workspace)
     full_path = workspace / doc_path
     return full_path.parent / f"{full_path.stem}.comments.json"
 
@@ -175,13 +185,14 @@ def save_comments(doc_path: str, comments: list):
 
 # === Pydantic Models ===
 class CommentCreate(BaseModel):
-    selectedText: str
+    selectedText: str = ""  # Empty for general comments
     paragraphContext: str = ""
     startOffset: int = 0
     endOffset: int = 0
     comment: str
-    type: str = "style"  # style | content | grammar | praise | restructure
+    type: str = "style"  # style | content | grammar | praise | restructure | general
     author: str = "Michael"  # Michael | Lulu
+    isGeneral: bool = False  # True for document-level comments
 
 
 class CommentUpdate(BaseModel):
@@ -197,6 +208,53 @@ class ReplyCreate(BaseModel):
 
 # === API Routes ===
 
+@app.get("/api/workspace")
+async def get_workspace():
+    """Get current workspace path."""
+    global current_workspace
+    return {"workspace": current_workspace}
+
+
+@app.post("/api/workspace")
+async def set_workspace(path: str = Query(..., description="New workspace path")):
+    """Set workspace path at runtime."""
+    global current_workspace
+    new_path = Path(path).expanduser().resolve()
+    if not new_path.exists():
+        raise HTTPException(status_code=404, detail=f"Directory not found: {path}")
+    if not new_path.is_dir():
+        raise HTTPException(status_code=400, detail=f"Not a directory: {path}")
+    current_workspace = str(new_path)
+    return {"workspace": current_workspace, "message": "Workspace updated"}
+
+
+@app.get("/api/workspace/browse")
+async def browse_directory(path: str = Query("~", description="Directory to browse")):
+    """Browse directories for workspace selection."""
+    try:
+        target = Path(path).expanduser().resolve()
+        if not target.exists():
+            target = Path.home()
+        if not target.is_dir():
+            target = target.parent
+        
+        dirs = []
+        for item in sorted(target.iterdir()):
+            if item.is_dir() and not item.name.startswith('.'):
+                dirs.append({
+                    "name": item.name,
+                    "path": str(item),
+                })
+        
+        return {
+            "current": str(target),
+            "parent": str(target.parent) if target.parent != target else None,
+            "directories": dirs[:50],  # Limit to 50 dirs
+        }
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+
 @app.get("/")
 async def index():
     """Serve the main page."""
@@ -207,45 +265,56 @@ async def index():
 @app.get("/api/documents")
 async def list_documents():
     """List all reviewable documents in the workspace."""
-    workspace = Path(WORKSPACE_ROOT)
+    workspace = Path(current_workspace).expanduser().resolve()
     if not workspace.exists():
-        raise HTTPException(status_code=404, detail=f"Workspace not found: {WORKSPACE_ROOT}")
+        raise HTTPException(status_code=404, detail=f"Workspace not found: {current_workspace}")
 
     documents = []
-    for ext in ("*.md", "*.html"):
-        for fpath in workspace.rglob(ext):
-            # Skip comment files and hidden files
-            if fpath.stem.endswith(".comments") or fpath.name.startswith("."):
-                continue
-            # Skip node_modules, __pycache__, etc.
-            rel = fpath.relative_to(workspace)
-            parts = rel.parts
-            if any(p.startswith(".") or p in ("node_modules", "__pycache__", "venv") for p in parts):
-                continue
+    # Support more file types: markdown, html, and text
+    for ext in ("*.md", "*.html", "*.txt", "*.markdown"):
+        try:
+            for fpath in workspace.rglob(ext):
+                # Skip comment files and hidden files
+                if fpath.stem.endswith(".comments") or fpath.name.startswith("."):
+                    continue
+                # Skip node_modules, __pycache__, etc.
+                try:
+                    rel = fpath.relative_to(workspace)
+                except ValueError:
+                    continue
+                parts = rel.parts
+                if any(p.startswith(".") or p in ("node_modules", "__pycache__", "venv", ".git") for p in parts):
+                    continue
 
-            stat = fpath.stat()
-            # Count existing comments
-            comment_count = len(load_comments(str(rel)))
+                try:
+                    stat = fpath.stat()
+                    # Count existing comments
+                    comment_count = len(load_comments(str(rel)))
 
-            documents.append({
-                "path": str(rel).replace("\\", "/"),
-                "name": fpath.name,
-                "project": parts[0] if len(parts) > 1 else "",
-                "extension": fpath.suffix,
-                "size": stat.st_size,
-                "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
-                "commentCount": comment_count,
-            })
+                    documents.append({
+                        "path": str(rel).replace("\\", "/"),
+                        "name": fpath.name,
+                        "project": parts[0] if len(parts) > 1 else "",
+                        "extension": fpath.suffix,
+                        "size": stat.st_size,
+                        "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+                        "commentCount": comment_count,
+                    })
+                except (PermissionError, OSError):
+                    # Skip files we can't access
+                    continue
+        except (PermissionError, OSError):
+            continue
 
     # Sort by project, then name
     documents.sort(key=lambda d: (d["project"], d["name"]))
-    return {"documents": documents, "workspace": WORKSPACE_ROOT}
+    return {"documents": documents, "workspace": str(workspace), "fileTypes": [".md", ".html", ".txt", ".markdown"]}
 
 
 @app.get("/api/document")
 async def get_document(path: str = Query(..., description="Relative path to document")):
     """Get a rendered document."""
-    workspace = Path(WORKSPACE_ROOT)
+    workspace = Path(current_workspace).expanduser().resolve()
     full_path = workspace / path
 
     if not full_path.exists():
@@ -253,13 +322,17 @@ async def get_document(path: str = Query(..., description="Relative path to docu
 
     # Security: ensure path is within workspace
     try:
-        full_path.resolve().relative_to(workspace.resolve())
+        full_path.resolve().relative_to(workspace)
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied: path outside workspace")
 
-    content = full_path.read_text(encoding="utf-8")
+    try:
+        content = full_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        # Try with different encoding
+        content = full_path.read_text(encoding="latin-1")
 
-    if full_path.suffix == ".md":
+    if full_path.suffix in (".md", ".markdown"):
         rendered = render_markdown(content)
         return {
             "path": path,
@@ -268,6 +341,18 @@ async def get_document(path: str = Query(..., description="Relative path to docu
             "raw": content,
             "html": rendered["html"],
             "toc": rendered["toc"],
+        }
+    elif full_path.suffix == ".txt":
+        # Plain text - wrap in pre tags for proper display
+        import html
+        escaped = html.escape(content)
+        return {
+            "path": path,
+            "name": full_path.name,
+            "type": "text",
+            "raw": content,
+            "html": f"<pre style='white-space: pre-wrap; font-family: inherit;'>{escaped}</pre>",
+            "toc": "",
         }
     else:
         return {
@@ -300,6 +385,7 @@ async def create_comment(path: str = Query(..., description="Document path"), bo
         "comment": body.comment,
         "type": body.type,
         "author": body.author,
+        "isGeneral": body.isGeneral,
         "status": "open",
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "resolvedAt": None,
@@ -383,7 +469,7 @@ async def delete_reply(comment_id: str, reply_id: str, path: str = Query(...)):
 @app.get("/api/comments/summary/all")
 async def comments_summary():
     """Get summary of all open comments across all documents."""
-    workspace = Path(WORKSPACE_ROOT)
+    workspace = Path(current_workspace)
     if not workspace.exists():
         return {"summary": []}
 
@@ -451,6 +537,6 @@ async def export_comments(path: str = Query(...)):
 if __name__ == "__main__":
     import uvicorn
     print(f"\n[*] Academic Writing Review UI")
-    print(f"[*] Workspace: {WORKSPACE_ROOT}")
+    print(f"[*] Workspace: {current_workspace}")
     print(f"[*] Open: http://localhost:8765\n")
     uvicorn.run(app, host="0.0.0.0", port=8765)

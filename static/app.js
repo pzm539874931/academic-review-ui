@@ -34,6 +34,27 @@ const exportBtn = document.getElementById('exportBtn');
 const toggleToc = document.getElementById('toggleToc');
 const toggleComments = document.getElementById('toggleComments');
 
+// Workspace elements
+const changeWorkspaceBtn = document.getElementById('changeWorkspaceBtn');
+const workspaceDisplay = document.getElementById('workspaceDisplay');
+const workspaceModal = document.getElementById('workspaceModal');
+const workspaceInput = document.getElementById('workspaceInput');
+const browserPath = document.getElementById('browserPath');
+const browserList = document.getElementById('browserList');
+const workspaceConfirm = document.getElementById('workspaceConfirm');
+const workspaceCancel = document.getElementById('workspaceCancel');
+
+// General comment elements
+const addGeneralBtn = document.getElementById('addGeneralBtn');
+const generalCommentModal = document.getElementById('generalCommentModal');
+const generalTypeSelector = document.getElementById('generalTypeSelector');
+const generalCommentText = document.getElementById('generalCommentText');
+const generalSubmit = document.getElementById('generalSubmit');
+const generalCancel = document.getElementById('generalCancel');
+
+let currentBrowsePath = '~';
+let selectedGeneralType = 'content';
+
 // === Initialize ===
 async function init() {
   await loadDocuments();
@@ -211,9 +232,15 @@ function renderComments() {
       grammar: '🔤 Grammar',
       praise: '⭐ Praise',
       restructure: '🔄 Restructure',
+      structure: '🏗️ 结构',
+      logic: '🧠 逻辑',
+      suggestion: '💡 建议',
+      question: '❓ 问题',
     };
     const time = new Date(c.createdAt).toLocaleString();
     const resolvedClass = c.status === 'resolved' ? 'resolved' : '';
+    const isGeneral = c.isGeneral || !c.selectedText;
+    const generalClass = isGeneral ? 'comment-general' : '';
     const author = c.author || 'Michael';
     const authorClass = author === 'Lulu' ? 'comment-lulu' : 'comment-michael';
     const authorIcon = author === 'Lulu' ? '🤖' : '👤';
@@ -238,14 +265,19 @@ function renderComments() {
         </div>`;
     }).join('');
 
+    // Quote section - only show for non-general comments
+    const quoteHtml = isGeneral 
+      ? '<div class="comment-card-general-tag">📋 整体评论 / General Comment</div>'
+      : `<div class="comment-card-quote">"${escapeHtml(truncate(c.selectedText, 120))}"</div>`;
+
     return `
-      <div class="comment-card ${resolvedClass} ${authorClass}" data-id="${c.id}" onclick="scrollToHighlight('${c.id}')">
+      <div class="comment-card ${resolvedClass} ${authorClass} ${generalClass}" data-id="${c.id}" onclick="${isGeneral ? '' : `scrollToHighlight('${c.id}')`}">
         <div class="comment-card-header">
           <span class="author-badge">${authorIcon} ${author}</span>
           <span class="comment-card-type" data-type="${c.type}">${typeLabels[c.type] || c.type}</span>
           ${c.status === 'resolved' ? '<span class="resolved-badge">✅ Resolved</span>' : ''}
         </div>
-        <div class="comment-card-quote">"${escapeHtml(truncate(c.selectedText, 120))}"</div>
+        ${quoteHtml}
         <div class="comment-card-text">${escapeHtml(c.comment)}</div>
         ${replies.length > 0 ? `<div class="replies-container">${repliesHtml}</div>` : ''}
         <div class="comment-card-meta">
@@ -271,6 +303,7 @@ function filterComments(list) {
   if (activeFilter === 'all') return list;
   if (activeFilter === 'open') return list.filter(c => c.status === 'open');
   if (activeFilter === 'resolved') return list.filter(c => c.status === 'resolved');
+  if (activeFilter === 'general') return list.filter(c => c.isGeneral || !c.selectedText);
   if (activeFilter === 'michael') return list.filter(c => (c.author || 'Michael') === 'Michael');
   if (activeFilter === 'lulu') return list.filter(c => c.author === 'Lulu');
   return list.filter(c => c.type === activeFilter);
@@ -734,5 +767,175 @@ async function deleteReply(commentId, replyId) {
   }
 }
 
+// === General Comments ===
+function openGeneralCommentModal() {
+  if (!currentDoc) {
+    alert('请先选择一个文档 / Please select a document first');
+    return;
+  }
+  generalCommentModal.classList.add('visible');
+  generalCommentText.value = '';
+  generalCommentText.focus();
+}
+
+async function submitGeneralComment() {
+  const text = generalCommentText.value.trim();
+  if (!text) {
+    alert('请输入评论内容');
+    return;
+  }
+  if (!currentDoc) return;
+
+  try {
+    const newComment = await api(`/api/comments?path=${encodeURIComponent(currentDoc.path)}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        selectedText: '',
+        comment: text,
+        type: selectedGeneralType,
+        author: 'Michael',
+        isGeneral: true,
+      }),
+    });
+    comments.push(newComment);
+    renderComments();
+    generalCommentModal.classList.remove('visible');
+    generalCommentText.value = '';
+  } catch (err) {
+    console.error('Failed to add general comment:', err);
+    alert('添加失败: ' + err.message);
+  }
+}
+
+// General comment event listeners
+addGeneralBtn?.addEventListener('click', openGeneralCommentModal);
+generalCancel?.addEventListener('click', () => generalCommentModal.classList.remove('visible'));
+generalSubmit?.addEventListener('click', submitGeneralComment);
+generalCommentModal?.addEventListener('click', (e) => {
+  if (e.target === generalCommentModal) generalCommentModal.classList.remove('visible');
+});
+
+generalTypeSelector?.addEventListener('click', (e) => {
+  const opt = e.target.closest('.type-option');
+  if (!opt) return;
+  generalTypeSelector.querySelectorAll('.type-option').forEach(o => o.classList.remove('selected'));
+  opt.classList.add('selected');
+  selectedGeneralType = opt.dataset.type;
+});
+
+// Keyboard shortcut for general comment modal
+generalCommentText?.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    submitGeneralComment();
+  }
+  if (e.key === 'Escape') {
+    generalCommentModal.classList.remove('visible');
+  }
+});
+
+// === Workspace Management ===
+async function loadWorkspace() {
+  try {
+    const data = await api('/api/workspace');
+    workspaceInput.value = data.workspace;
+    workspaceDisplay.textContent = shortenPath(data.workspace);
+    workspaceDisplay.title = data.workspace;
+  } catch (err) {
+    console.error('Failed to load workspace:', err);
+  }
+}
+
+function shortenPath(path) {
+  if (path.length > 30) {
+    return '...' + path.slice(-27);
+  }
+  return path;
+}
+
+async function browseDirectory(path) {
+  try {
+    const data = await api(`/api/workspace/browse?path=${encodeURIComponent(path)}`);
+    currentBrowsePath = data.current;
+    
+    browserPath.innerHTML = `
+      ${data.parent ? '<span class="back-btn" onclick="browseDirectory(\'' + data.parent.replace(/'/g, "\\'") + '\')">⬆️ 上级</span>' : ''}
+      <span>${data.current}</span>
+    `;
+    
+    browserList.innerHTML = data.directories.map(dir => `
+      <div class="browser-item" onclick="selectDirectory('${dir.path.replace(/'/g, "\\'")}')">
+        ${dir.name}
+      </div>
+    `).join('') || '<div style="padding: 20px; color: var(--text-muted); text-align: center;">No subdirectories</div>';
+    
+  } catch (err) {
+    console.error('Failed to browse directory:', err);
+    browserList.innerHTML = '<div style="padding: 20px; color: #c0392b;">Error loading directory</div>';
+  }
+}
+
+function selectDirectory(path) {
+  // Double-click to enter, single click to select
+  if (workspaceInput.value === path) {
+    browseDirectory(path);
+  } else {
+    workspaceInput.value = path;
+    document.querySelectorAll('.browser-item').forEach(el => el.classList.remove('selected'));
+    event.target.classList.add('selected');
+  }
+}
+
+async function changeWorkspace() {
+  const newPath = workspaceInput.value.trim();
+  if (!newPath) return;
+  
+  try {
+    const data = await api(`/api/workspace?path=${encodeURIComponent(newPath)}`, {
+      method: 'POST',
+    });
+    workspaceDisplay.textContent = shortenPath(data.workspace);
+    workspaceDisplay.title = data.workspace;
+    workspaceModal.classList.remove('visible');
+    
+    // Reload documents
+    await loadDocuments();
+    
+    // Reset current doc
+    currentDoc = null;
+    docContent.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">📚</div>
+        <div class="empty-state-text">Workspace changed!<br>Select a document from the dropdown above.</div>
+      </div>`;
+    
+  } catch (err) {
+    console.error('Failed to change workspace:', err);
+    alert('Failed to change workspace: ' + err.message);
+  }
+}
+
+function openWorkspaceModal() {
+  workspaceModal.classList.add('visible');
+  browseDirectory(workspaceInput.value || '~');
+}
+
+// Workspace event listeners
+changeWorkspaceBtn?.addEventListener('click', openWorkspaceModal);
+workspaceCancel?.addEventListener('click', () => workspaceModal.classList.remove('visible'));
+workspaceConfirm?.addEventListener('click', changeWorkspace);
+workspaceModal?.addEventListener('click', (e) => {
+  if (e.target === workspaceModal) workspaceModal.classList.remove('visible');
+});
+
+// Double-click to enter directory
+browserList?.addEventListener('dblclick', (e) => {
+  const item = e.target.closest('.browser-item');
+  if (item) {
+    const path = item.getAttribute('onclick').match(/'([^']+)'/)[1];
+    browseDirectory(path);
+  }
+});
+
 // === Start ===
 init();
+loadWorkspace();

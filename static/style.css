@@ -980,3 +980,131 @@ kbd {
 .filter-chip[data-filter="lulu"]::before {
   content: "🤖 ";
 }
+
+/* === Workspace Selector === */
+.doc-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-workspace {
+  padding: 6px 10px !important;
+  min-width: 36px;
+  flex-shrink: 0;
+}
+
+.workspace-display {
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.workspace-current {
+  margin-bottom: 16px;
+}
+
+.workspace-current label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.workspace-current input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: "SF Mono", Monaco, monospace;
+}
+
+.workspace-current input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.workspace-browser {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.browser-path {
+  padding: 10px 12px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-family: "SF Mono", Monaco, monospace;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.browser-path .back-btn {
+  cursor: pointer;
+  padding: 2px 8px;
+  background: var(--bg-white);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.browser-path .back-btn:hover {
+  background: var(--border-light);
+}
+
+.browser-list {
+  padding: 8px 0;
+}
+
+.browser-item {
+  padding: 8px 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.browser-item:hover {
+  background: var(--bg-sidebar);
+}
+
+.browser-item.selected {
+  background: var(--accent);
+  color: white;
+}
+
+.browser-item::before {
+  content: "📁";
+}
+
+/* === General Comments === */
+.comment-general {
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  border-left: 3px solid #0ea5e9;
+}
+
+.comment-card-general-tag {
+  font-size: 12px;
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.1);
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+/* General comment type colors */
+.comment-card-type[data-type="structure"] { background: rgba(99, 102, 241, 0.12); color: #4f46e5; }
+.comment-card-type[data-type="logic"] { background: rgba(236, 72, 153, 0.12); color: #db2777; }
+.comment-card-type[data-type="suggestion"] { background: rgba(234, 179, 8, 0.12); color: #ca8a04; }
+.comment-card-type[data-type="question"] { background: rgba(239, 68, 68, 0.12); color: #dc2626; }

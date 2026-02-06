@@ -10,16 +10,23 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-# Install dependencies
-echo "📦 Installing dependencies..."
-pip3 install -r requirements.txt --quiet
+# Install dependencies (quiet mode)
+pip3 install -r requirements.txt --quiet 2>/dev/null
 
-# Set default workspace if not set
+# Set default workspace based on OS (can be changed in UI)
 if [ -z "$REVIEW_WORKSPACE" ]; then
-    export REVIEW_WORKSPACE="$HOME/Documents"
-    echo "📂 Using default workspace: $REVIEW_WORKSPACE"
-    echo "   (Set REVIEW_WORKSPACE env var to customize)"
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+        # macOS - use OneDrive Moltbot-Workspace
+        REVIEW_WORKSPACE="$HOME/Library/CloudStorage/OneDrive-MonashUniversity/Moltbot-Workspace"
+    else
+        # Linux
+        REVIEW_WORKSPACE="$HOME/Documents"
+    fi
+    export REVIEW_WORKSPACE
 fi
+
+echo "📂 工作目录: $REVIEW_WORKSPACE"
+echo "   (可在 UI 中随时更改)"
 
 # Open browser
 echo "🌐 Opening browser..."
